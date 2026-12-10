@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign in | Energy Monitor</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; background: #f8fafc; }
+    :root { --accent: #2563eb; }
+    .btn-primary { background: var(--accent); color: white; }
+    .btn-primary:hover { filter: brightness(1.1); }
+    html.dark { color-scheme: dark; }
+    html.dark body { background: #0b1120; }
+    html.dark .bg-white { background: #131c2e; }
+    html.dark .text-slate-900, html.dark .text-slate-800 { color: #f1f5f9; }
+    html.dark .text-slate-500, html.dark .text-slate-600 { color: #94a3b8; }
+    html.dark .border-slate-200 { border-color: #263148; }
+    html.dark input { background: #0f172a; color: #f1f5f9; }
+  </style>
+  <script>
+    try {
+      const a = JSON.parse(localStorage.getItem('sems-appearance') || '{}');
+      const accents = {blue:'#2563eb',emerald:'#059669',violet:'#7c3aed',rose:'#e11d48',orange:'#ea580c',slate:'#334155'};
+      document.documentElement.style.setProperty('--accent', accents[a.accent] || accents.blue);
+      document.documentElement.classList.toggle('dark', a.theme === 'dark');
+    } catch (_) {}
+  </script>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex items-center justify-center px-4 py-10">
+  <div class="w-full max-w-md">
+    <h1 class="text-center font-bold text-2xl text-slate-900 tracking-tight mb-8">Energy Monitor</h1>
+    <div class="bg-white border border-slate-200 rounded-2xl shadow-sm p-7 sm:p-9">
+      <h2 id="form-title" class="text-2xl font-bold text-slate-900">Log In</h2>
+      <p id="form-subtitle" class="text-sm text-slate-500 mt-2 mb-7">Sign in to your account</p>
+      <form id="auth-form" class="space-y-5">
+        <div id="name-field" class="hidden"><label for="name" class="block text-sm font-medium text-slate-600 mb-2">Full name</label>
+          <input id="name" name="name" autocomplete="name" maxlength="100" class="w-full border border-slate-200 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="Full name"></div>
+        <div><label for="email" class="block text-sm font-medium text-slate-600 mb-2">Email address</label>
+          <input id="email" name="email" type="email" autocomplete="email" required maxlength="255" class="w-full border border-slate-200 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="you@example.com"></div>
+        <div><label for="password" class="block text-sm font-medium text-slate-600 mb-2">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required class="w-full border border-slate-200 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="Password">
+          <p id="password-hint" class="hidden text-xs text-slate-500 mt-2">Use at least 12 characters (maximum 72 UTF-8 bytes).</p></div>
+        <div id="confirm-field" class="hidden"><label for="confirm" class="block text-sm font-medium text-slate-600 mb-2">Confirm password</label>
+          <input id="confirm" name="confirm" type="password" autocomplete="new-password" class="w-full border border-slate-200 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="Confirm password"></div>
+        <p id="form-error" role="alert" class="hidden text-sm text-red-600"></p>
+        <button id="submit-btn" type="submit" class="btn-primary w-full rounded-xl py-3 font-semibold transition-all">Log In</button>
+      </form>
+      <p class="text-center text-sm text-slate-500 mt-7"><span id="switch-prompt">Don't have an account?</span>
+        <button type="button" id="switch-mode" class="font-semibold hover:underline" style="color:var(--accent)">Create Account</button></p>
+    </div>
+  </div>
+  <script>
+    const form = document.getElementById('auth-form');
+    const error = document.getElementById('form-error');
+    let registering = false;
+    function mode(register) {
+      registering = register;
+      document.getElementById('form-title').textContent = register ? 'Create Account' : 'Log In';
+      document.getElementById('form-subtitle').textContent = register ? 'Set up your Energy Monitor account' : 'Sign in to your account';
+      document.getElementById('name-field').classList.toggle('hidden', !register);
+      document.getElementById('confirm-field').classList.toggle('hidden', !register);
+      document.getElementById('password-hint').classList.toggle('hidden', !register);
+      document.getElementById('name').required = register;
+      document.getElementById('confirm').required = register;
+      document.getElementById('password').autocomplete = register ? 'new-password' : 'current-password';
+      document.getElementById('submit-btn').textContent = register ? 'Create Account' : 'Log In';
+      document.getElementById('switch-prompt').textContent = register ? 'Already have an account?' : "Don't have an account?";
+      document.getElementById('switch-mode').textContent = register ? 'Log In' : 'Create Account';
+      error.classList.add('hidden');
+      history.replaceState(null, '', register ? '/login.html?mode=register' : '/login.html');
+    }
+    document.getElementById('switch-mode').addEventListener('click', () => mode(!registering));
+    mode(new URLSearchParams(location.search).get('mode') === 'register');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      error.classList.add('hidden');
+      const name = document.getElementById('name').value.trim();
+      const email = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+      if (registering && password !== document.getElementById('confirm').value) {
+        error.textContent = 'Passwords do not match'; error.classList.remove('hidden'); return;
+      }
+      const btn = document.getElementById('submit-btn'); btn.disabled = true; btn.textContent = 'Please wait...';
+      try {
+        const url = registering ? '/api/auth/register' : '/api/auth/login';
+        const r = await fetch(url, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(registering ? {name,email,password} : {email,password}) });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data.error || 'Unable to sign in');
+        location.replace('/');
+      } catch (err) { error.textContent = err.message; error.classList.remove('hidden'); }
+      finally { btn.disabled = false; btn.textContent = registering ? 'Create Account' : 'Log In'; }
+    });
+    fetch('/api/me').then(r => { if (r.ok) location.replace('/'); }).catch(() => {});
+  </script>
+</body>
+</html>

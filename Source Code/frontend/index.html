@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Energy Monitor Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; background: var(--page-bg, #f8fafc); }
+    :root { --accent: #2563eb; --accent-soft: #eff6ff; --page-bg: #f8fafc; }
+    
+    html .bg-blue-600 { background-color: var(--accent); }
+    html .text-blue-600, html .text-blue-500 { color: var(--accent); }
+    html .bg-blue-50 { background-color: var(--accent-soft); }
+    html .btn-primary { background-color: var(--accent); color: #fff; }
+    html .btn-primary:hover { filter: brightness(1.1); }
+    html .sr-only:checked + .toggle-track { background-color: var(--accent); }
+    html .chip-on { background-color: var(--accent); color: #fff; border-color: var(--accent); }
+    
+    html.dark { color-scheme: dark; }
+    html.dark .bg-white { background-color: #131c2e; }
+    html.dark .bg-slate-50 { background-color: #1c2740; }
+    html.dark .bg-slate-100 { background-color: #1c2740; }
+    html.dark .hover\:bg-slate-50:hover, html.dark .hover\:bg-slate-100:hover { background-color: #1c2740; }
+    html.dark .border-slate-100, html.dark .border-slate-200 { border-color: #263148; }
+    html.dark .text-slate-900, html.dark .text-slate-800 { color: #f1f5f9; }
+    html.dark .text-slate-700, html.dark .text-slate-600 { color: #cbd5e1; }
+    html.dark .text-slate-500, html.dark .text-slate-400 { color: #94a3b8; }
+    html.dark .bg-emerald-50 { background-color: rgba(16,185,129,.15); }
+    html.dark .bg-orange-50 { background-color: rgba(249,115,22,.15); }
+    html.dark .bg-amber-50 { background-color: rgba(245,158,11,.15); }
+    html.dark .text-amber-700 { color: #fbbf24; }
+    html.dark input, html.dark select { background-color: #0f172a; color: #f1f5f9; border-color: #263148; }
+    html.dark .bg-slate-300 { background-color: #475569; }
+  </style>
+  <script>
+    const APPEARANCE_KEY = 'sems-appearance';
+    const ACCENTS = { blue: '#2563eb', emerald: '#059669', violet: '#7c3aed', rose: '#e11d48', orange: '#ea580c', slate: '#334155' };
+    const BACKGROUNDS = {
+      light: { default: '#f8fafc', white: '#ffffff', warm: '#fbf7f2', cool: '#eef4fb', mint: '#eff8f3' },
+      dark:  { default: '#0b1120', black: '#000000', charcoal: '#171717', navy: '#0a1628', forest: '#0b1a14' },
+    };
+    let appearance = { theme: 'light', accent: 'blue', bg: 'default' };
+    try { Object.assign(appearance, JSON.parse(localStorage.getItem(APPEARANCE_KEY) || '{}')); } catch (e) {}
+    const accentHex = () => ACCENTS[appearance.accent] || ACCENTS.blue;
+    const gridColor = () => (appearance.theme === 'dark' ? 'rgba(148,163,184,0.15)' : '#f1f5f9');
+    function applyAppearance() {
+      const dark = appearance.theme === 'dark', root = document.documentElement;
+      root.classList.toggle('dark', dark);
+      root.style.setProperty('--accent', accentHex());
+      root.style.setProperty('--accent-soft', dark ? `color-mix(in srgb, ${accentHex()} 22%, transparent)` : `color-mix(in srgb, ${accentHex()} 10%, white)`);
+      root.style.setProperty('--page-bg', (BACKGROUNDS[appearance.theme] || BACKGROUNDS.light)[appearance.bg] || (dark ? '#0b1120' : '#f8fafc'));
+    }
+    applyAppearance();
+  </script>
+</head>
+<body style="visibility:hidden" class="text-slate-800 antialiased h-screen overflow-hidden flex flex-col md:flex-row">
+
+  <aside id="sidebar" class="hidden md:flex md:w-64 shrink-0 h-full bg-white border-r border-slate-200 flex-col p-5">
+    <div class="px-2 mb-6"><span class="font-bold text-xl text-slate-900 tracking-tight">Energy Monitor</span></div>
+    <nav id="side-nav" class="flex-1 flex flex-col gap-2"></nav>
+  </aside>
+
+  <div class="flex-1 flex flex-col min-w-0 h-full">
+    <header class="shrink-0 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
+      <button class="hidden md:block text-slate-600 hover:text-slate-900 focus:outline-none" title="Show / hide menu"
+              onclick="const s=document.getElementById('sidebar'); s.style.display = s.style.display==='none' ? '' : 'none'">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
+      </button>
+      <span class="md:hidden font-bold text-lg text-slate-900">Energy Monitor</span>
+      <div class="relative ml-auto" id="profile-menu">
+        <button onclick="toggleProfileMenu(event)" class="flex items-center space-x-3 rounded-full hover:bg-slate-50 pl-3 focus:outline-none" title="Profile">
+          <span id="user-name" class="font-medium text-sm text-slate-700 hidden sm:inline-block">Account</span>
+          <div id="user-initial" class="w-10 h-10 rounded-full bg-blue-600 flex items-center justify-center text-white font-semibold shadow-sm">A</div>
+        </button>
+        <div id="profile-dropdown" class="hidden absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-2xl shadow-lg z-20 overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-100">
+            <div id="menu-name" class="font-semibold text-slate-800 truncate">Account</div>
+            <div id="menu-email" class="text-xs text-slate-400 truncate"></div>
+          </div>
+          <button onclick="switchTab('settings'); closeProfileMenu()" class="w-full text-left px-4 py-3 text-sm text-slate-700 hover:bg-slate-50">Settings</button>
+          <button onclick="logout()" class="w-full text-left px-4 py-3 text-sm text-red-600 hover:bg-slate-50 border-t border-slate-100">Log out</button>
+          <p id="logout-msg" class="hidden px-4 pb-3 text-xs text-slate-400"></p>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 overflow-y-auto p-6 md:p-8 pb-24 md:pb-8">
+
+      <section id="tab-dashboard" class="space-y-8">
+        <div>
+          <h1 class="text-3xl font-bold text-slate-900 tracking-tight">Dashboard</h1>
+          <p class="text-slate-500 text-sm mt-1">Energy monitoring</p>
+        </div>
+        <div id="dash-rooms" class="flex flex-wrap gap-2"></div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
+          <div class="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm flex items-center justify-between gap-3 min-w-0">
+            <div>
+              <span class="text-sm font-medium text-slate-400 block mb-1">Last Reported Current</span>
+              <div class="flex items-baseline space-x-2">
+                <span id="current-val" class="text-3xl xl:text-4xl font-extrabold text-slate-900 tracking-tight">--</span>
+                <span class="text-xl xl:text-2xl font-bold text-slate-700">A</span>
+              </div>
+            </div>
+            <div class="w-14 h-14 shrink-0 rounded-2xl bg-blue-50 flex items-center justify-center text-blue-500 shadow-inner">
+              <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+            </div>
+          </div>
+          <div class="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm flex items-center justify-between gap-3 min-w-0">
+            <div>
+              <span class="text-sm font-medium text-slate-400 block mb-1">Estimated Power</span>
+              <div class="flex items-baseline space-x-2">
+                <span id="power-val" class="text-3xl xl:text-4xl font-extrabold text-slate-900 tracking-tight">--</span>
+                <span class="text-xl xl:text-2xl font-bold text-slate-700">W</span>
+              </div>
+            </div>
+            <div class="w-14 h-14 shrink-0 rounded-2xl bg-emerald-50 flex items-center justify-center text-emerald-500 shadow-inner">
+              <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path></svg>
+            </div>
+          </div>
+          <div class="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm flex items-center justify-between gap-3 min-w-0 sm:col-span-2 xl:col-span-1">
+            <div>
+              <span class="text-sm font-medium text-slate-400 block mb-1">Estimated Cost (Today)</span>
+              <div class="flex items-baseline space-x-1">
+                <span class="text-xl xl:text-2xl font-bold text-slate-700">$</span>
+                <span id="cost-today" class="text-3xl xl:text-4xl font-extrabold text-slate-900 tracking-tight">--</span>
+              </div>
+            </div>
+            <div class="w-14 h-14 shrink-0 rounded-2xl bg-orange-50 flex items-center justify-center text-orange-500 shadow-inner">
+              <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-8">
+          <div class="xl:col-span-5 bg-white rounded-2xl p-6 border border-slate-100 shadow-sm">
+            <h2 class="text-lg font-bold text-slate-900 mb-5">Registered Devices</h2>
+            <div id="device-list" class="space-y-4"></div>
+          </div>
+          <div class="xl:col-span-7 bg-white rounded-2xl p-6 border border-slate-100 shadow-sm">
+            <div class="flex items-center justify-between mb-4">
+              <h2 class="text-lg font-bold text-slate-900">Estimated Power (Last Hour)</h2>
+            </div>
+            <div class="relative w-full h-64 sm:h-72"><canvas id="powerChart"></canvas></div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-lg font-bold text-slate-900">Estimated Cost Today</h2>
+          </div>
+          <div class="relative w-full h-56"><canvas id="dashCostChart"></canvas></div>
+        </div>
+      </section>
+
+      <section id="tab-history" class="hidden space-y-6">
+        <div>
+          <h1 class="text-3xl font-bold text-slate-900 tracking-tight">History</h1>
+          <p class="text-slate-500 text-sm mt-1">View your historical energy data</p>
+        </div>
+        <div class="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm space-y-6">
+          <div class="flex items-center justify-between flex-wrap gap-3">
+            <h2 class="text-lg font-bold text-slate-900">Historical Energy Usage Data</h2>
+            <div class="inline-flex rounded-xl bg-slate-100 p-1 text-sm font-medium" id="range-buttons">
+              <button data-range="day" class="px-4 py-1.5 rounded-lg">Day</button>
+              <button data-range="week" class="px-4 py-1.5 rounded-lg">Week</button>
+              <button data-range="month" class="px-4 py-1.5 rounded-lg">Month</button>
+            </div>
+          </div>
+          <div id="hist-rooms" class="flex flex-wrap gap-2"></div>
+          <div id="hist-devices" class="flex flex-wrap items-center gap-2"></div>
+          <div class="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-4" id="history-summary"></div>
+          <div>
+            <h3 class="text-sm font-bold text-slate-900 mb-3">Energy Consumption (kWh)</h3>
+            <div class="relative w-full h-64 sm:h-72"><canvas id="historyChart"></canvas></div>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-slate-900 mb-3">Estimated Cost ($)</h3>
+            <div class="relative w-full h-64 sm:h-72"><canvas id="historyCostChart"></canvas></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-devices" class="hidden space-y-6">
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 class="text-3xl font-bold text-slate-900 tracking-tight">Devices</h1>
+            <p class="text-slate-500 text-sm mt-1">Manage and control your connected devices</p>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="openRoomModal()" class="border border-slate-200 bg-white text-slate-800 rounded-xl px-4 py-2 font-medium hover:bg-slate-50">Add room</button>
+            <button onclick="openDeviceModal()" class="btn-primary rounded-xl px-4 py-2 font-medium">Add device</button>
+          </div>
+        </div>
+        <div id="rooms-container" class="space-y-8"></div>
+      </section>
+
+      <section id="tab-settings" class="hidden space-y-6">
+        <div>
+          <h1 class="text-3xl font-bold text-slate-900 tracking-tight">Settings</h1>
+          <p class="text-slate-500 text-sm mt-1">Manage your profile and the look of the application</p>
+        </div>
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+          <div class="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm space-y-4">
+            <h2 class="font-bold text-slate-900">User Profile</h2>
+            <div class="flex items-center space-x-4">
+              <div class="relative w-20 h-20 shrink-0">
+                <div id="settings-avatar" class="w-20 h-20 rounded-full bg-blue-600 flex items-center justify-center text-white text-3xl font-semibold overflow-hidden">A</div>
+                <button onclick="document.getElementById('photo-input').click()" title="Change photo"
+                        class="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-white border border-slate-200 shadow flex items-center justify-center text-slate-600 hover:text-slate-900">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.4-9.4a2 2 0 112.8 2.8L11.8 15H9v-2.8l8.6-8.6z"></path></svg>
+                </button>
+                <input id="photo-input" type="file" accept="image/png,image/jpeg,image/webp" class="hidden">
+              </div>
+              <button id="remove-photo" onclick="removePhoto()" class="hidden text-xs text-slate-500 hover:text-red-500">Remove photo</button>
+              <span id="photo-msg" class="text-xs text-red-500"></span>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Full Name</label>
+              <input id="profile-name" class="w-full border border-slate-200 rounded-xl px-4 py-2.5">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Email</label>
+              <input id="profile-email" type="email" class="w-full border border-slate-200 rounded-xl px-4 py-2.5">
+            </div>
+            <div class="flex items-center space-x-3">
+              <button id="save-profile" class="btn-primary rounded-xl px-5 py-2 font-medium text-sm">Save Changes</button>
+              <span id="profile-msg" class="text-sm text-slate-500"></span>
+            </div>
+          </div>
+          <div class="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm space-y-6">
+            <h2 class="font-bold text-slate-900">Appearance</h2>
+            <div>
+              <span class="block text-xs font-semibold text-slate-600 mb-2">Theme</span>
+              <div id="theme-options" class="inline-flex rounded-xl bg-slate-100 p-1 text-sm font-medium"></div>
+            </div>
+            <div>
+              <span class="block text-xs font-semibold text-slate-600 mb-2">Accent color</span>
+              <div id="accent-options" class="flex flex-wrap gap-3"></div>
+            </div>
+            <div>
+              <span class="block text-xs font-semibold text-slate-600 mb-2">Background</span>
+              <div id="bg-options" class="flex flex-wrap gap-3"></div>
+            </div>
+            <p class="text-xs text-slate-400">These preferences are saved in this browser.</p>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <div id="modal" class="hidden fixed inset-0 z-30 bg-slate-900/40 flex items-center justify-center p-4" onclick="if (event.target === this) closeModal()">
+    <form id="device-form" class="hidden bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4">
+      <h2 id="device-form-title" class="text-xl font-bold text-slate-900">Add device</h2>
+      <div><label class="block text-xs font-semibold text-slate-600 mb-1">Name</label>
+        <input name="device_name" required class="w-full border border-slate-200 rounded-xl px-3 py-2"></div>
+      <div><label class="block text-xs font-semibold text-slate-600 mb-1">Type</label>
+        <input name="device_type" placeholder="e.g. lamp, fan, TV" class="w-full border border-slate-200 rounded-xl px-3 py-2"></div>
+      <div id="mac-field"><label class="block text-xs font-semibold text-slate-600 mb-1">MAC address</label>
+        <input name="mac_address" placeholder="AA:BB:CC:DD:EE:FF" class="w-full border border-slate-200 rounded-xl px-3 py-2"></div>
+      <div><label class="block text-xs font-semibold text-slate-600 mb-1">Room</label>
+        <select name="room_id" class="w-full border border-slate-200 rounded-xl px-3 py-2 bg-white"></select></div>
+      <p id="device-error" class="text-sm text-red-600"></p>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 font-medium">Cancel</button>
+        <button id="device-submit" class="btn-primary px-4 py-2 rounded-xl font-medium">Add device</button>
+      </div>
+    </form>
+    <form id="room-form" class="hidden bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4">
+      <h2 id="room-form-title" class="text-xl font-bold text-slate-900">Add room</h2>
+      <div><label class="block text-xs font-semibold text-slate-600 mb-1">Room name</label>
+        <input name="name" required placeholder="e.g. Bedroom, Kitchen, Living Room" class="w-full border border-slate-200 rounded-xl px-3 py-2"></div>
+      <p id="room-error" class="text-sm text-red-600"></p>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 font-medium">Cancel</button>
+        <button class="btn-primary px-4 py-2 rounded-xl font-medium">Save</button>
+      </div>
+    </form>
+  </div>
+
+  <nav id="bottom-nav" class="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex z-20"></nav>
+
+  <script>
+    const TABS = [
+      { id: 'dashboard', label: 'Dashboard', icon: 'M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z' },
+      { id: 'history', label: 'History', icon: 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z' },
+      { id: 'devices', label: 'Devices', icon: 'M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z' },
+      { id: 'settings', label: 'Settings', icon: 'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065zM15 12a3 3 0 11-6 0 3 3 0 016 0z' },
+    ];
+    const svg = (p) => `<svg class="w-6 h-6 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${p}"></path></svg>`;
+    document.getElementById('side-nav').innerHTML = TABS.map((t) =>
+      `<button data-tab="${t.id}" onclick="switchTab('${t.id}')" class="nav-btn flex-1 max-h-24 w-full flex items-center space-x-3 px-4 rounded-xl font-medium text-base transition-all">${svg(t.icon)}<span>${t.label}</span></button>`).join('');
+    document.getElementById('bottom-nav').innerHTML = TABS.map((t) =>
+      `<button data-tab="${t.id}" onclick="switchTab('${t.id}')" class="nav-btn flex-1 flex flex-col items-center justify-center py-2 text-xs font-medium transition-all">${svg(t.icon)}<span>${t.label}</span></button>`).join('');
+
+    let chart = null, dashCostChart = null, histChart = null, histCostChart = null;
+    let historyRange = 'day', dashRoom = 'all', historyRoom = 'all', historyDevice = 'all';
+
+    const fmt = (n, d = 2) => (n === null || n === undefined ? '--' : Number(n).toFixed(d));
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const api = async (url, opts) => {
+      const r = await fetch(url, opts);
+      if (r.status === 401) { window.location.replace('/login.html'); throw new Error('Please log in'); }
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+      return r.status === 204 ? null : r.json();
+    };
+    function slotLabel(range, iso) {
+      const d = new Date(iso);
+      if (range === 'day') return d.toLocaleTimeString([], { hour: 'numeric' });
+      if (range === 'week') return d.toLocaleDateString([], { weekday: 'short' });
+      return String(d.getDate());
+    }
+    function slotTitle(range, iso) {
+      const d = new Date(iso);
+      if (range === 'day') return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      return d.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+    }
+
+    function drawBar(existing, canvasId, range, rows, key, color, prefix, suffix, decimals) {
+      const labels = rows.map((r) => slotLabel(range, r.period));
+      const data = rows.map((r) => (r[key] === null ? null : Number(Number(r[key]).toFixed(4))));
+      if (existing) {
+        existing.data.labels = labels; existing.data.datasets[0].data = data;
+        existing.$rows = rows; existing.$range = range; existing.update('none'); return existing;
+      }
+      const c = new Chart(document.getElementById(canvasId).getContext('2d'), { type: 'bar',
+        data: { labels, datasets: [{ data, backgroundColor: color, borderRadius: 4, maxBarThickness: 28 }] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false },
+            tooltip: { callbacks: {
+              title: (items) => slotTitle(c.$range, c.$rows[items[0].dataIndex].period),
+              label: (ctx) => ' ' + prefix + Number(ctx.raw).toFixed(decimals) + suffix } } },
+          scales: { x: { grid: { display: false }, ticks: { autoSkip: true, maxTicksLimit: 12, maxRotation: 0, minRotation: 0, color: '#94a3b8' } },
+                    y: { min: 0, grid: { color: gridColor() }, ticks: { color: '#94a3b8' } } } } });
+      c.$rows = rows; c.$range = range;
+      return c;
+    }
+
+    function switchTab(name) {
+      ['dashboard', 'history', 'devices', 'settings'].forEach((t) => {
+        document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
+      });
+      document.querySelectorAll('.nav-btn').forEach((b) => {
+        const act = b.dataset.tab === name;
+        b.classList.toggle('bg-blue-50', act); b.classList.toggle('text-blue-600', act); b.classList.toggle('text-slate-500', !act);
+      });
+      document.querySelector('main').scrollTop = 0;
+      if (name === 'dashboard') loadRoomChips().then(loadDashboard);
+      if (name === 'history') loadRoomChips().then(loadHistory);
+      if (name === 'devices') loadDevices();
+      if (name === 'settings') loadSettings();
+    }
+
+    function refreshCurrent() {
+      if (!document.getElementById('tab-dashboard').classList.contains('hidden')) loadDashboard();
+      if (!document.getElementById('tab-devices').classList.contains('hidden')) loadDevices();
+      if (!document.getElementById('tab-settings').classList.contains('hidden')) loadSettings();
+    }
+    function switchHtml(d) {
+      const reported = d.relay_reported;
+      const confirmed = d.connected && d.paired && (reported === 'on' || reported === 'off') &&
+        d.relay_reported_at && (Date.now() - new Date(d.relay_reported_at).getTime() < 30000);
+      const pending = d.relay_desired !== reported;
+      const disabled = !d.connected || !d.paired || !confirmed || pending;
+      const on = confirmed && reported === 'on';
+      const label = !confirmed ? '--' : on ? 'ON' : 'OFF';
+      return `<div class="flex items-center gap-2">
+        <span class="text-xs font-bold ${on ? 'text-emerald-700' : 'text-slate-500'}">${label}</span>
+        <button type="button" role="switch" aria-label="Toggle ${esc(d.device_name)}" aria-checked="${on}"
+          title="${disabled ? 'Waiting for device confirmation' : 'Switch relay'}"
+          ${disabled ? 'disabled' : ''} onclick="toggleRelay(${Number(d.id)}, '${on ? 'off' : 'on'}')"
+          class="relative w-12 h-7 rounded-full transition-colors ${on ? 'bg-emerald-600' : 'bg-slate-400'} ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}">
+          <span class="absolute top-1 left-1 w-5 h-5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-5' : ''}"></span>
+        </button></div>`;
+    }
+    async function toggleRelay(id, status) {
+      try {
+        await api('/api/devices/' + id + '/status', json('PATCH', { status }));
+        refreshCurrent();
+      } catch (e) { alert('Relay command failed: ' + e.message); }
+    }
+
+    function deviceRow(d) {
+      return `<div class="bg-slate-50 rounded-2xl p-4 flex items-center justify-between border border-slate-100">
+        <div class="flex items-center space-x-3">
+          <span class="w-3 h-3 rounded-full ${d.connected ? 'bg-emerald-500' : 'bg-slate-300'}"></span>
+          <div><span class="font-bold text-slate-800 block text-sm">${esc(d.device_name)}</span>
+          <span class="text-xs font-semibold text-slate-400">${d.recorded ? fmt(d.power, 0) + ' W (last reading)' : 'No readings'}</span></div>
+        </div>${switchHtml(d)}</div>`;
+    }
+    function toggleProfileMenu(e) {
+      e.stopPropagation();
+      document.getElementById('profile-dropdown').classList.toggle('hidden');
+      document.getElementById('logout-msg').classList.add('hidden');
+    }
+    function closeProfileMenu() { document.getElementById('profile-dropdown').classList.add('hidden'); }
+    async function logout() {
+      const m = document.getElementById('logout-msg');
+      try {
+        await api('/api/auth/logout', { method: 'POST' });
+        window.location.replace('/login.html');
+      } catch (e) { m.innerText = e.message; m.classList.remove('hidden'); }
+    }
+    document.addEventListener('click', (e) => { if (!e.target.closest('#profile-menu')) closeProfileMenu(); });
+    function setAvatar(id, me, ini) {
+      const el = document.getElementById(id);
+      el.innerHTML = me.image_url ? `<img src="${me.image_url}" alt="" class="w-full h-full object-cover">` : '';
+      if (!me.image_url) el.innerText = ini;
+      el.classList.add('overflow-hidden');
+    }
+    function resizePhoto(file, size = 256) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+          const side = Math.min(img.width, img.height), c = document.createElement('canvas');
+          c.width = c.height = size;
+          c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+          resolve(c.toDataURL('image/jpeg', 0.85));
+        };
+        img.onerror = () => reject(new Error('That file is not a valid image'));
+        img.src = URL.createObjectURL(file);
+      });
+    }
+    async function savePhoto(image_url) {
+      const msg = document.getElementById('photo-msg');
+      try { await api('/api/me', json('PUT', { image_url })); msg.innerText = ''; await loadSettings(); }
+      catch (e) { msg.innerText = e.message; }
+    }
+    function removePhoto() { savePhoto(null); }
+    document.getElementById('photo-input').addEventListener('change', async (e) => {
+      const f = e.target.files[0]; e.target.value = '';
+      if (!f) return;
+      try { await savePhoto(await resizePhoto(f)); }
+      catch (err) { document.getElementById('photo-msg').innerText = err.message; }
+    });
+
+    async function loadProfile() {
+      const me = await api('/api/me');
+      if (!me) throw new Error('Please log in');
+      document.body.style.visibility = 'visible';
+      const ini = me.name.charAt(0).toUpperCase();
+      document.getElementById('user-name').innerText = me.name;
+      setAvatar('user-initial', me, ini);
+      document.getElementById('menu-name').innerText = me.name;
+      document.getElementById('menu-email').innerText = me.email;
+      return me;
+    }
+    async function loadRoomChips() {
+      [allRooms, allDevices] = await Promise.all([api('/api/rooms'), api('/api/devices')]);
+      const valid = (v) => v === 'all' || (v === 'none' && allDevices.some((d) => !d.room_id)) || allRooms.some((r) => String(r.id) === v);
+      if (!valid(dashRoom)) dashRoom = 'all';
+      if (!valid(historyRoom)) historyRoom = 'all';
+      const opts = [['all', 'General'], ...allRooms.map((r) => [String(r.id), r.name])];
+      if (allRooms.length && allDevices.some((d) => !d.room_id)) opts.push(['none', 'No room']);
+      const html = (sel, fn) => allRooms.length ? opts.map(([v, l]) =>
+        `<button onclick="${fn}('${v}')" class="px-4 py-1.5 rounded-full text-sm font-medium border ${v === sel ? 'chip-on' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}">${esc(l)}</button>`).join('') : '';
+      const inHistRoom = (d) => historyRoom === 'all' || (historyRoom === 'none' ? !d.room_id : String(d.room_id) === historyRoom);
+      const histDevices = allDevices.filter(inHistRoom);
+      if (historyDevice !== 'all' && !histDevices.some((d) => String(d.id) === historyDevice)) historyDevice = 'all';
+      const devChip = (v, l) => `<button title="${v === historyDevice ? 'Click again to show all' : 'Show only this device'}" onclick="pickHistoryDevice('${v}')" class="px-3 py-1 rounded-lg text-xs font-medium border ${v === historyDevice ? 'chip-on' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}">${esc(l)}</button>`;
+      document.getElementById('hist-devices').innerHTML = histDevices.length
+        ? '<span class="text-xs font-semibold text-slate-400 mr-1">Device</span>' + histDevices.map((d) => devChip(String(d.id), d.device_name)).join('')
+        : '';
+      document.getElementById('dash-rooms').innerHTML = html(dashRoom, 'pickDashRoom');
+      document.getElementById('hist-rooms').innerHTML = html(historyRoom, 'pickHistoryRoom');
+    }
+    async function pickDashRoom(v) { dashRoom = v; await loadRoomChips(); loadDashboard(); }
+    async function pickHistoryDevice(v) { historyDevice = (historyDevice === v ? 'all' : v); await loadRoomChips(); loadHistory(); }
+    async function pickHistoryRoom(v) { historyRoom = v; historyDevice = 'all'; await loadRoomChips(); loadHistory(); }
+
+    async function loadDashboard() {
+      const d = await api('/api/dashboard?room=' + dashRoom);
+      const reported = d.devices.filter((device) => device.recorded != null);
+      const measuredCurrent = reported.filter((device) => device.current != null && Number.isFinite(Number(device.current)));
+      const estimatedPower = reported.filter((device) => device.power != null && Number.isFinite(Number(device.power)));
+      const currentTotal = measuredCurrent.reduce((sum, device) => sum + Number(device.current), 0);
+      const powerTotal = estimatedPower.reduce((sum, device) => sum + Number(device.power), 0);
+      document.getElementById('current-val').innerText = measuredCurrent.length ? fmt(currentTotal) : '--';
+      document.getElementById('power-val').innerText = estimatedPower.length ? fmt(powerTotal, 0) : '--';
+      document.getElementById('cost-today').innerText = reported.length && d.cost_today != null ? fmt(d.cost_today) : '--';
+      document.getElementById('device-list').innerHTML = d.devices.map(deviceRow).join('') ||
+        '<p class="text-sm text-slate-400">No devices registered.</p>';
+      const labels = d.series.map((s) => new Date(s.bucket).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+      const data = d.series.map((s) => s.power == null ? null : Number(s.power));
+      if (!chart) {
+        const ctx = document.getElementById('powerChart').getContext('2d');
+        const g = ctx.createLinearGradient(0, 0, 0, 300);
+        g.addColorStop(0, accentHex() + '40'); g.addColorStop(1, accentHex() + '00');
+        chart = new Chart(ctx, { type: 'line',
+          data: { labels, datasets: [{ label: 'Power (W)', data, borderColor: accentHex(), borderWidth: 3,
+            backgroundColor: g, fill: true, tension: 0.35, pointRadius: 4 }] },
+          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+            scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 7, color: '#94a3b8' } },
+                      y: { min: 0, grid: { color: gridColor() }, ticks: { color: '#94a3b8' } } } } });
+      } else {
+        chart.data.labels = labels; chart.data.datasets[0].data = data; chart.update('none');
+      }
+      dashCostChart = drawBar(dashCostChart, 'dashCostChart', 'day', d.cost_series, 'cost', '#f97316', '$', '', 3);
+    }
+
+    async function loadHistory() {
+      const h = await api('/api/history?range=' + historyRange + '&room=' + historyRoom + '&device=' + historyDevice);
+      document.querySelectorAll('#range-buttons button').forEach((b) => {
+        const act = b.dataset.range === historyRange;
+        b.classList.toggle('bg-white', act); b.classList.toggle('shadow-sm', act);
+      });
+      const card = (t, v, c) => `<div class="rounded-2xl p-5 border border-slate-100"><span class="text-xs text-slate-400">${t}</span><div class="text-2xl font-bold ${c}">${v}</div></div>`;
+      const hasHistory = h.rows.some((row) => row.energy_kwh !== null);
+      document.getElementById('history-summary').innerHTML =
+        card('Total Usage', hasHistory ? fmt(h.total_kwh) + ' kWh' : 'No readings', 'text-emerald-500') +
+        card('Average Usage', hasHistory ? fmt(h.avg_power_w, 0) + ' W' : '--', 'text-blue-500') +
+        card('Estimated Cost', hasHistory ? '$' + fmt(h.estimated_cost) : '--', 'text-orange-500');
+      histChart = drawBar(histChart, 'historyChart', historyRange, h.rows, 'energy_kwh', accentHex(), '', ' kWh', 3);
+      histCostChart = drawBar(histCostChart, 'historyCostChart', historyRange, h.rows, 'cost', '#f97316', '$', '', 3);
+    }
+    let allRooms = [], allDevices = [], editingDevice = null, editingRoom = null;
+    const iconBtn = (title, onclick, path, color) => `<button title="${title}" onclick="${onclick}" class="p-2 rounded-lg ${color} hover:bg-slate-100">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${path}"></path></svg></button>`;
+    const EDIT = 'M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.4-9.4a2 2 0 112.8 2.8L11.8 15H9v-2.8l8.6-8.6z';
+    const TRASH = 'M19 7l-.9 12a2 2 0 01-2 1.9H7.9a2 2 0 01-2-1.9L5 7m5 4v6m4-6v6M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3M4 7h16';
+
+    function deviceCard(d) {
+      return `<div class="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center space-x-3 min-w-0">
+            <div class="w-10 h-10 shrink-0 rounded-xl bg-amber-50 text-amber-500 flex items-center justify-center font-bold">${esc(d.device_name.charAt(0).toUpperCase())}</div>
+            <h3 class="font-bold text-slate-800 text-lg truncate">${esc(d.device_name)}</h3>
+          </div>
+          <div class="flex shrink-0">${iconBtn('Edit device', `openDeviceModal(${d.id})`, EDIT, 'text-slate-500')}${iconBtn('Delete device', `deleteDevice(${d.id})`, TRASH, 'text-red-500')}</div>
+        </div>
+        <div class="bg-slate-50 rounded-2xl p-4 flex items-center justify-between">
+          <div class="flex items-center space-x-3">
+            <span class="w-3 h-3 shrink-0 rounded-full ${d.connected ? 'bg-emerald-500' : 'bg-slate-300'}"></span>
+            <span class="font-semibold text-slate-800">${d.connected ? 'Connected' : 'Not connected'}</span>
+          </div>${switchHtml(d)}
+        </div>
+        <button type="button" onclick="createDeviceCredential('${d.id}')" class="w-full px-4 py-2.5 rounded-xl border border-blue-200 text-blue-600 font-semibold text-sm hover:bg-blue-50">${d.paired ? 'Rotate Device Key' : 'Generate Device Key'}</button>
+        <div class="flex justify-between text-sm"><span class="text-slate-400">Today's usage</span>
+          <span class="font-bold text-slate-900">${d.recorded ? fmt(d.today_kwh) + ' kWh' : 'No readings'}</span></div>
+      </div>`;
+    }
+
+    async function createDeviceCredential(id) {
+      if (!confirm('Generate a new device key? Any previous key for this device will stop working.')) return;
+      try {
+        const result = await api('/api/devices/' + id + '/credential', { method: 'POST' });
+        const value = result.token;
+        const dialog = document.createElement('div');
+        dialog.className = 'fixed inset-0 z-[100] bg-slate-900/50 flex items-center justify-center p-4';
+        dialog.innerHTML = `<div class="bg-white rounded-2xl shadow-xl p-6 w-full max-w-lg space-y-4"><h2 class="text-xl font-bold text-slate-900">Device Key</h2><p class="text-sm text-slate-600">Copy this key into the ESP32 firmware. It will only be displayed once. Keep it private.</p><textarea readonly class="w-full border border-slate-200 rounded-xl p-3 text-xs font-mono" rows="3"></textarea><div class="flex gap-3"><button type="button" class="copy-key bg-blue-600 text-white rounded-xl px-4 py-2 font-semibold">Copy Key</button><button type="button" class="close-key border border-slate-200 rounded-xl px-4 py-2">Close</button></div></div>`;
+        dialog.querySelector('textarea').value = value;
+        dialog.querySelector('.copy-key').onclick = async () => {
+          try { await navigator.clipboard.writeText(value); dialog.querySelector('.copy-key').textContent = 'Copied'; }
+          catch { dialog.querySelector('textarea').select(); }
+        };
+        dialog.querySelector('.close-key').onclick = () => { dialog.remove(); loadDevices(); };
+        document.body.appendChild(dialog);
+      } catch (e) { alert(e.message); }
+    }
+
+    function roomSection(title, devices, room) {
+      const actions = room ? iconBtn('Rename room', `openRoomModal(${room.id})`, EDIT, 'text-slate-500') + iconBtn('Delete room', `deleteRoom(${room.id})`, TRASH, 'text-red-500') : '';
+      return `<div class="space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-lg font-bold text-slate-900">${esc(title)} <span class="text-sm font-medium text-slate-400 ml-1">${devices.length} device${devices.length === 1 ? '' : 's'}</span></h2>
+          <div class="flex">${actions}</div>
+        </div>
+        ${devices.length
+          ? `<div class="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-6">${devices.map(deviceCard).join('')}</div>`
+          : '<p class="text-sm text-slate-400 bg-white border border-dashed border-slate-200 rounded-2xl p-6">No devices in this room yet.</p>'}
+      </div>`;
+    }
+
+    async function loadDevices() {
+      [allRooms, allDevices] = await Promise.all([api('/api/rooms'), api('/api/devices')]);
+      let out = allRooms.map((r) => roomSection(r.name, allDevices.filter((d) => d.room_id === r.id), r)).join('');
+      const loose = allDevices.filter((d) => !d.room_id);
+      if (loose.length || !allRooms.length) out += roomSection(allRooms.length ? 'No room' : 'Devices', loose, null);
+      document.getElementById('rooms-container').innerHTML = out;
+    }
+
+    function showModal(formId) {
+      document.getElementById('modal').classList.remove('hidden');
+      ['device-form', 'room-form'].forEach((f) => document.getElementById(f).classList.toggle('hidden', f !== formId));
+    }
+    function closeModal() { document.getElementById('modal').classList.add('hidden'); }
+
+    function openDeviceModal(id) {
+      const f = document.getElementById('device-form');
+      editingDevice = id ? allDevices.find((d) => String(d.id) === String(id)) : null;
+      f.reset();
+      document.getElementById('device-error').innerText = '';
+      f.room_id.innerHTML = '<option value="">No room</option>' + allRooms.map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join('');
+      document.getElementById('device-form-title').innerText = editingDevice ? 'Edit device' : 'Add device';
+      document.getElementById('device-submit').innerText = editingDevice ? 'Save' : 'Add device';
+      document.getElementById('mac-field').classList.toggle('hidden', !!editingDevice);
+      f.mac_address.required = !editingDevice;
+      if (editingDevice) {
+        f.device_name.value = editingDevice.device_name;
+        f.device_type.value = editingDevice.device_type || '';
+        f.room_id.value = editingDevice.room_id || '';
+      }
+      showModal('device-form');
+      f.device_name.focus();
+    }
+    function openRoomModal(id) {
+      const f = document.getElementById('room-form');
+      editingRoom = id ? allRooms.find((r) => String(r.id) === String(id)) : null;
+      f.reset();
+      document.getElementById('room-error').innerText = '';
+      document.getElementById('room-form-title').innerText = editingRoom ? 'Rename room' : 'Add room';
+      if (editingRoom) f.name.value = editingRoom.name;
+      showModal('room-form');
+      f.name.focus();
+    }
+
+    async function deleteDevice(id) {
+      const d = allDevices.find((x) => String(x.id) === String(id));
+      if (!confirm(`Delete "${d.device_name}" and its history?`)) return;
+      await api('/api/devices/' + id, { method: 'DELETE' }); loadDevices();
+    }
+    async function deleteRoom(id) {
+      const r = allRooms.find((x) => String(x.id) === String(id));
+      if (!confirm(`Delete the room "${r.name}"? Its devices will not be deleted; they will go to "No room".`)) return;
+      await api('/api/rooms/' + id, { method: 'DELETE' }); loadDevices();
+    }
+
+    async function loadSettings() {
+      const me = await loadProfile();
+      document.getElementById('profile-name').value = me.name;
+      document.getElementById('profile-email').value = me.email;
+      setAvatar('settings-avatar', me, me.name.charAt(0).toUpperCase());
+      document.getElementById('remove-photo').classList.toggle('hidden', !me.image_url);
+      renderAppearance();
+    }
+    function resetCharts() {
+      [chart, dashCostChart, histChart, histCostChart].forEach((c) => c && c.destroy());
+      chart = dashCostChart = histChart = histCostChart = null;
+      if (window.Chart) { Chart.defaults.color = '#94a3b8'; }
+    }
+    function saveAppearance() {
+      try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch (e) {}
+      applyAppearance(); resetCharts(); renderAppearance();
+    }
+    function setTheme(t) {
+      appearance.theme = t;
+      if (!BACKGROUNDS[t][appearance.bg]) appearance.bg = 'default';
+      saveAppearance();
+    }
+    function setAccent(a) { appearance.accent = a; saveAppearance(); }
+    function setBg(b) { appearance.bg = b; saveAppearance(); }
+    function renderAppearance() {
+      const seg = (v, l) => `<button onclick="setTheme('${v}')" class="px-4 py-1.5 rounded-lg ${appearance.theme === v ? 'bg-white shadow-sm' : ''}">${l}</button>`;
+      document.getElementById('theme-options').innerHTML = seg('light', 'Light') + seg('dark', 'Dark');
+      const sw = (fn, key, color, sel, title) => `<button title="${title}" onclick="${fn}('${key}')" class="w-9 h-9 rounded-full border-2 ${sel ? 'border-slate-900' : 'border-slate-200'} ${sel ? 'ring-2 ring-offset-2 ring-slate-300' : ''}" style="background:${color}"></button>`;
+      document.getElementById('accent-options').innerHTML = Object.entries(ACCENTS).map(([k, c]) => sw('setAccent', k, c, appearance.accent === k, k)).join('');
+      document.getElementById('bg-options').innerHTML = Object.entries(BACKGROUNDS[appearance.theme]).map(([k, c]) => sw('setBg', k, c, appearance.bg === k, k)).join('');
+    }
+
+    document.getElementById('save-profile').addEventListener('click', async () => {
+      const msg = document.getElementById('profile-msg');
+      try {
+        await api('/api/me', json('PUT', { name: document.getElementById('profile-name').value, email: document.getElementById('profile-email').value }));
+        msg.innerText = 'Saved'; loadSettings();
+      } catch (e) { msg.innerText = e.message; }
+    });
+    document.getElementById('device-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const data = Object.fromEntries(new FormData(e.target));
+      data.room_id = data.room_id ? Number(data.room_id) : null;
+      try {
+        if (editingDevice) {
+          await api('/api/devices/' + editingDevice.id, json('PATCH', { device_name: data.device_name, device_type: data.device_type, room_id: data.room_id }));
+        } else {
+          await api('/api/devices', json('POST', data));
+        }
+        closeModal(); loadDevices();
+      } catch (err) { document.getElementById('device-error').innerText = err.message; }
+    });
+    document.getElementById('room-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = new FormData(e.target).get('name');
+      try {
+        if (editingRoom) await api('/api/rooms/' + editingRoom.id, json('PATCH', { name }));
+        else await api('/api/rooms', json('POST', { name }));
+        closeModal(); loadDevices();
+      } catch (err) { document.getElementById('room-error').innerText = err.message; }
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+    document.querySelectorAll('#range-buttons button').forEach((b) =>
+      b.addEventListener('click', () => { historyRange = b.dataset.range; loadHistory(); }));
+
+    async function startApp() {
+      try { await loadProfile(); switchTab('dashboard'); }
+      catch (e) { if (e.message !== 'Please log in') console.error(e); }
+    }
+    startApp();
+    setInterval(() => { refreshCurrent(); }, 3000);
+  </script>
+</body>
+</html>
